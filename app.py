@@ -48,12 +48,11 @@ configuration = Configuration(access_token=CHANNEL_ACCESS_TOKEN)
 handler = WebhookHandler(CHANNEL_SECRET)
 
 KST = ZoneInfo("Asia/Seoul")
-# 현재 시각 검증 시 분(minute) 허용 오차 (0이면 정확히 일치, 1이면 ±1분 허용)
 ALLOWED_MINUTE_DIFF = 1
 
 PROFILE_STORE_PATH = "/tmp/velvet_user_profiles.json"
 REDIS_PROFILE_KEY = "velvet:auth:profiles"
-FALLBACK_MATCH_WINDOW_SEC = 1800  # 같은 방 내 30분 이내 단독 대기 프로필 폴백 허용
+FALLBACK_MATCH_WINDOW_SEC = 1800
 profile_lock = Lock()
 
 redis_client = None
@@ -101,7 +100,7 @@ MSG_3 = (
 
 MSG_4 = (
     "지금 현재 인증이 어려우신 것 같습니다.!\n"
-    "관리자 (하윙, 마루, 해달, 하연, 토리) 호출 후 문의 부탁드립니다.🫶"
+    "관리자 (하윙, 냥냥, 첼로) 호출 후 문의 부탁드립니다.🫶"
 )
 
 MANUAL_REPLIES = {
@@ -112,8 +111,8 @@ MANUAL_REPLIES = {
 }
 
 GENDER_EMOJI_MAP = {
-    "남": "🐧",
-    "여": "🦭",
+    "남": "🐠",
+    "여": "🦋",
 }
 
 SUPERSCRIPT_MAP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -216,10 +215,7 @@ def clear_user_profile(storage_key: str | None):
 
 
 def to_superscript(text: str) -> str:
-    return text.translate(SUPERSCRIPT_MAP)
-
-
-def is_valid_hangul_two_chars(nickname: str) -> bool:
+    return text.translate(SUPERSCRIPT_MAP)def is_valid_hangul_two_chars(nickname: str) -> bool:
     return bool(re.match(r"^[가-힣]{2}$", nickname))
 
 
@@ -489,10 +485,7 @@ def extract_spoken_hour_minute(text: str) -> list[tuple[int, int]]:
     if not minutes:
         return []
 
-    return [(h, m) for h in hours_24_candidates for m in minutes]
-
-
-def verify_current_kst_time(transcript: str | None, now_kst: datetime) -> bool:
+    return [(h, m) for h in hours_24_candidates for m in minutes]def verify_current_kst_time(transcript: str | None, now_kst: datetime) -> bool:
     if not transcript:
         return False
 
