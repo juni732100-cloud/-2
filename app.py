@@ -48,11 +48,12 @@ configuration = Configuration(access_token=CHANNEL_ACCESS_TOKEN)
 handler = WebhookHandler(CHANNEL_SECRET)
 
 KST = ZoneInfo("Asia/Seoul")
+# 현재 시각 검증 시 분(minute) 허용 오차 (0이면 정확히 일치, 1이면 ±1분 허용)
 ALLOWED_MINUTE_DIFF = 1
 
 PROFILE_STORE_PATH = "/tmp/velvet_user_profiles.json"
 REDIS_PROFILE_KEY = "velvet:auth:profiles"
-FALLBACK_MATCH_WINDOW_SEC = 1800
+FALLBACK_MATCH_WINDOW_SEC = 1800  # 같은 방 내 30분 이내 단독 대기 프로필 폴백 허용
 profile_lock = Lock()
 
 redis_client = None
@@ -68,9 +69,8 @@ MSG_1 = (
     "📋─ 인증전 간단소개 ─ 📋\n"
     "• 년생 / 지역 / 성별  : \n"
     "• 사용할 닉네임(한글 두글자) : \n"
-    "• 야단라 경험이 있으면 사용했던 임티(방장) : \n"
     "• 초대자 닉네임 : \n"
-    "• bdsm 성향 :"
+    "• 관심사(선택) :"
 )
 
 MSG_2 = (
@@ -93,9 +93,9 @@ MSG_2 = (
 MSG_3 = (
     "🌊─ 인증완료 ─🌊\n"
     "두가지! 설정 부탁드려요.\n\n"
-    "1.    운영진이 보내준 닉 복사 해서 닉변해주세요.\n"
-    "2.    프로필 본인사진으로 꼭 변경 해주세요 얼굴 아니어도 됩니다. (본인 신체부위도 가능)\n"
-    "3.    설정 다 하셨다면 다 했다고 말씀해 주세요."
+    "1. 운영진이 보내준 닉네임을 복사해 닉변해 주세요.\n"
+    "2. 프로필은 개인정보가 드러나지 않는 이미지로 설정해도 됩니다.\n"
+    "3. 설정을 마치면 완료했다고 말씀해 주세요."
 )
 
 MSG_4 = (
@@ -215,7 +215,10 @@ def clear_user_profile(storage_key: str | None):
 
 
 def to_superscript(text: str) -> str:
-    return text.translate(SUPERSCRIPT_MAP)def is_valid_hangul_two_chars(nickname: str) -> bool:
+    return text.translate(SUPERSCRIPT_MAP)
+
+
+def is_valid_hangul_two_chars(nickname: str) -> bool:
     return bool(re.match(r"^[가-힣]{2}$", nickname))
 
 
@@ -485,7 +488,10 @@ def extract_spoken_hour_minute(text: str) -> list[tuple[int, int]]:
     if not minutes:
         return []
 
-    return [(h, m) for h in hours_24_candidates for m in minutes]def verify_current_kst_time(transcript: str | None, now_kst: datetime) -> bool:
+    return [(h, m) for h in hours_24_candidates for m in minutes]
+
+
+def verify_current_kst_time(transcript: str | None, now_kst: datetime) -> bool:
     if not transcript:
         return False
 
@@ -546,7 +552,7 @@ def get_chat_id(event) -> str:
 
 @app.route("/", methods=["GET"])
 def health_check():
-    return "VELVET HOUR Auth Bot is running.", 200
+    return "PACIFIC Auth Bot is running.", 200
 
 
 @app.route("/callback", methods=["POST"])
@@ -597,23 +603,21 @@ def handle_audio_message(event):
     script_ok = verify_spoken_script(transcript, now_kst)
 
     logger.info(
-        "[VOICE] user_id=%s kst=%s parsed_pairs=%s script_ok=%s transcript=%r profile=%s",
+        "[VOICE] user_id=%s kst=%s parsed_pairs=%s script_ok=%s has_profile=%s",
         user_id,
         now_kst.strftime("%Y-%m-%d %H:%M:%S"),
         spoken_pairs,
         script_ok,
-        transcript,
-        profile,
+        bool(profile),
     )
 
-    if script_ok:
-        outputs = [MSG_3]
-        if profile:
-            outputs.append(build_nickname(profile["nickname"], profile["gender"], profile["year2"]))
-            clear_user_profile(profile_key)
-        else:
-            logger.warning("[VOICE] verified but no stored profile for user_id=%s chat_id=%s", user_id, chat_id)
+    if script_ok and profile:
+        outputs = [MSG_3, build_nickname(profile["nickname"], profile["gender"], profile["year2"])]
+        clear_user_profile(profile_key)
         reply_messages(event.reply_token, outputs)
+    elif script_ok:
+        logger.warning("[VOICE] time matched but no profile user_id=%s chat_id=%s", user_id, chat_id)
+        reply_messages(event.reply_token, ["시간 확인은 되었지만 저장된 소개 정보가 없습니다. 먼저 /1 양식을 작성해 주세요."])
     else:
         reply_messages(event.reply_token, [MSG_4])
 
@@ -626,11 +630,6 @@ def handle_message(event):
 
     if user_text in MANUAL_REPLIES:
         outputs = [MANUAL_REPLIES[user_text]]
-        if user_text == "/3":
-            p_key, p = get_user_profile(user_id, chat_id=chat_id)
-            if p:
-                outputs.append(build_nickname(p["nickname"], p["gender"], p["year2"]))
-                clear_user_profile(p_key)
         reply_messages(event.reply_token, outputs)
         return
 
@@ -648,12 +647,7 @@ def handle_message(event):
         )
         return
 
-    parts = [p for p in re.split(r"[\s/]+", user_text) if p]
-    if len(parts) == 3:
-        nick, gender, raw_year = parts
-        year2 = normalize_year2(raw_year)
-        if is_valid_hangul_two_chars(nick) and gender in GENDER_EMOJI_MAP and year2:
-            reply_messages(event.reply_token, [build_nickname(nick, gender, year2)])
+    # 임의의 세 단어 입력으로 인증 닉네임이 발급되지 않도록 처리합니다.
 
 
 if __name__ == "__main__":
